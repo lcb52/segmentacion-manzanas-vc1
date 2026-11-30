@@ -16,9 +16,7 @@ import pandas as pd
 from metricas import calcular_metricas
 
 
-# ===========================================================================
-# 1. CANALES
-# ===========================================================================
+# CANALES
 # El preprocesado guarda una pila (alto, ancho, 11) uint8 por imagen
 
 CANALES = ('l', 'a', 'b', 'y', 'cr', 'cb', 'r', 'h', 's', 'exg', 'blob')
@@ -69,16 +67,14 @@ def canal(pila, nombre, canales=CANALES):
 
 
 def indices_canales(espacios, canales=CANALES):
-    """Convierte ``nombre -> tupla de canales`` en índices."""
+    """Convierte 'nombre -> tupla de canales' en índices."""
     return {e: [canales.index(c) for c in cs] for e, cs in espacios.items()}
 
 
-# ===========================================================================
-# 2. AJUSTES COMPARTIDOS
-# ===========================================================================
+# Ajustes Compartidos
 RUTA_MASCARAS = './dataset_manzanas/mascaras'
 
-# Test externo: solo se usa al final, nunca para ajustar ni calibrar.
+# Test externo: solo se usa al final
 RUTA_TEST = './manzanas_test_set/imagenes'
 RUTA_TEST_MASCARAS = './manzanas_test_set/mascaras'
 RUTA_TEST_GRID = './dataset_preprocesado_test'
@@ -98,11 +94,9 @@ CLAVES = ('accuracy', 'precision', 'recall',
           'fpr', 'specificity', 'iou', 'f1')
 
 
-# ===========================================================================
-# 3. LECTURA DEL DATASET
-# ===========================================================================
+# Lectuta del dataset
 def leer_nombres(ruta):
-    """Lee ``nombres.txt`` de un dataset."""
+    """Lee 'nombres.txt' de un dataset."""
     with open(os.path.join(ruta, 'nombres.txt')) as f:
         return [n.strip() for n in f if n.strip()]
 
@@ -114,7 +108,7 @@ def leer_mascara(ruta):
     return np.where(m > 0, 255, 0).astype(np.uint8)
 
 def leer_npy(ruta):
-    """Lee un ``.npy`` y comprueba canales."""
+    """Lee un '.npy' y comprueba canales."""
     datos = np.load(ruta)
     if datos.ndim != 3 or datos.shape[2] != len(CANALES):
         raise ValueError(
@@ -123,7 +117,7 @@ def leer_npy(ruta):
     return datos
 
 def leer_config(ruta):
-    """Lee ``config.json`` (vacío si no existe)."""
+    """Lee 'config.json' (vacío si no existe)."""
     ruta_cfg = os.path.join(ruta, 'config.json')
     if not os.path.exists(ruta_cfg):
         return {}
@@ -131,7 +125,7 @@ def leer_config(ruta):
         return json.load(f)
 
 def leer_datos(ruta, split):
-    """Lee nombres e índices del split (``dev`` o ``test``)."""
+    """Lee nombres e índices del split ('dev' o 'test')."""
     nombres = leer_nombres(ruta)
     indices = np.load(os.path.join(ruta, 'split.npz'))[split]
     return nombres, indices
@@ -165,7 +159,7 @@ def repartir_indices(indices, frac_ajuste, semilla=SEMILLA):
 
 
 def folds_kfold(indices, k=K_FOLDS, frac_ajuste=FRAC_AJUSTE, semilla=SEMILLA):
-    """Divide ``indices`` en ``k`` folds con validación ~ (1 - frac_ajuste)."""
+    """Divide 'indices' en 'k' folds con validación ~ (1 - frac_ajuste)."""
     n = len(indices)
     if n < k:
         raise ValueError(f'Se necesitan al menos {k} imágenes para {k}-fold.')
@@ -192,12 +186,12 @@ def folds_kfold(indices, k=K_FOLDS, frac_ajuste=FRAC_AJUSTE, semilla=SEMILLA):
 def cargar_datos(nombres, idx_ajuste, idx_validacion, ruta,
                  ruta_mascaras=RUTA_MASCARAS, paso_muestreo=PASO_MUESTREO,
                  max_muestras=MAX_MUESTRAS, semilla=SEMILLA):
-    """Carga los ``.npy`` y devuelve lo necesario para entrenar y validar.
+    """Carga los '.npy' y devuelve lo necesario para entrenar y validar.
 
     - Ajuste: solo se guarda una muestra de píxeles y su etiqueta.
     - Validación: se guardan las pilas de canales completas y su referencia.
 
-    Las máscaras se reescalan a la resolución del ``.npy`` si hace falta, así
+    Las máscaras se reescalan a la resolución del '.npy' si hace falta, así
     que el modelo no necesita saber si el preprocesado usó escala 1.0 o 0.5.
     """
     muestras = []
@@ -235,7 +229,7 @@ def cargar_datos(nombres, idx_ajuste, idx_validacion, ruta,
 
 
 def cargar_pilas(nombres, indices, ruta, ruta_mascaras=RUTA_MASCARAS):
-    """Lista de ``(pila, máscara)`` para las imágenes indicadas."""
+    """Lista de '(pila, máscara)' para las imágenes indicadas."""
     datos = []
     for i in indices:
         pila = leer_npy(os.path.join(ruta, nombres[i] + '.npy'))
@@ -246,9 +240,8 @@ def cargar_pilas(nombres, indices, ruta, ruta_mascaras=RUTA_MASCARAS):
         datos.append((pila, ref))
     return datos
 
-# ===========================================================================
-# 4. LIMPIEZA DE LA MÁSCARA
-# ===========================================================================
+
+# Limpieza de la Máscara
 def limpiar(m, escala, aspecto_min=ASPECTO_MIN, area_min_base=AREA_MIN_BASE):
     """Apertura, cierre y filtrado de regiones por área y forma."""
     k_open, k_close = (3, 5) if escala < 1 else (5, 9)
@@ -281,27 +274,25 @@ def binarizar_y_limpiar(puntuacion, umbral, escala,
     m = np.where(puntuacion >= umbral, 255, 0).astype(np.uint8)
     return limpiar(m, escala, aspecto_min, area_min_base)
 
-# ===========================================================================
-# 5. EVALUACIÓN
-# ===========================================================================
+# Evaluación
 def evaluar(validacion, predecir):
     """Métricas de cada imagen de validación.
 
-    ``predecir(img)`` debe devolver la máscara predicha para esa imagen.
+    'predecir(img)' debe devolver la máscara predicha para esa imagen.
     """
     return [calcular_metricas(ref, predecir(img)) for img, ref in validacion]
 
 
 def medias_metricas(metricas, claves=CLAVES):
-    """Media de cada métrica de ``claves`` sobre todas las imágenes."""
+    """Media de cada métrica de 'claves' sobre todas las imágenes."""
     return {c: float(np.mean([m[c] for m in metricas])) for c in claves}
 
 def resumen_metricas(metricas_por_fold, claves=CLAVES):
     """Media y desviación típica entre folds de cada métrica.
 
-    ``metricas_por_fold`` contiene un diccionario de métricas por fold (cada
+    'metricas_por_fold' contiene un diccionario de métricas por fold (cada
     uno ya promediado sobre sus imágenes de validación). Devuelve la media
-    entre folds en ``<métrica>`` y su desviación en ``<métrica>_std``.
+    entre folds en '<métrica>' y su desviación en '<métrica>_std'.
     """
     resumen = {}
     for c in claves:
@@ -310,9 +301,7 @@ def resumen_metricas(metricas_por_fold, claves=CLAVES):
         resumen[c + '_std'] = float(np.std(valores))
     return resumen
 
-# ===========================================================================
-# 6. CONFIGURACIONES Y CSV
-# ===========================================================================
+# Configuraciones y CSV
 def info_config(cfg):
     """Columnas descriptivas de la configuración."""
     return {
@@ -321,14 +310,14 @@ def info_config(cfg):
     }
 
 def datos_config(ruta):
-    """``id`` y ``escala`` leídos de ``config.json`` (formato del preprocesado)."""
+    """'id' y 'escala' leídos de 'config.json' (formato del preprocesado)."""
     cfg = leer_config(ruta)
     prep = cfg.get('preprocesado', {})
     return {'id': prep.get('id', os.path.basename(ruta)),
             'escala': float(prep.get('escala', 1.0))}
 
 def configs_hechas(csv_pruebas, reanudar=True):
-    """Configs ya presentes en ``csv_pruebas``."""
+    """Configs ya presentes en 'csv_pruebas'."""
     if not os.path.exists(csv_pruebas):
         return set()
     if not reanudar:
@@ -342,14 +331,14 @@ def anadir_pruebas(df, csv_pruebas):
               header=not os.path.exists(csv_pruebas))
 
 def mejores_por_config(df, metrica):
-    """Mejor fila (según ``metrica``) de cada configuración, ordenadas."""
+    """Mejor fila (según 'metrica') de cada configuración, ordenadas."""
     idx = df.groupby('config')[metrica].idxmax()
     return (df.loc[idx]
               .sort_values(metrica, ascending=False)
               .reset_index(drop=True))
 
 def rutas_configs(ruta):
-    """Subcarpetas del grid que contienen ``config.json``."""
+    """Subcarpetas del grid que contienen 'config.json'."""
     return sorted(
         os.path.join(ruta, d) for d in os.listdir(ruta)
         if os.path.isfile(os.path.join(ruta, d, 'config.json')))

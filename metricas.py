@@ -1,16 +1,9 @@
-"""Métricas pixel a pixel entre una máscara de referencia y una predicción.
-
-Basado en `compute_metrics` de la Práctica 7. Solo usa NumPy.
-Se añaden TP, FP, FN y TN para poder analizar los errores en el notebook.
-"""
-
 import numpy as np
-
 
 def calcular_metricas(ref, resultado):
     """Calcula las métricas de segmentación.
 
-    `ref` y `resultado` son máscaras donde 255 significa "manzana".
+    'ref' y 'resultado' son máscaras donde 255 significa "manzana".
     Devuelve un diccionario con los recuentos y las métricas derivadas.
     """
     gt = (ref == 255)
