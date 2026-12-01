@@ -159,7 +159,7 @@ def repartir_indices(indices, frac_ajuste, semilla=SEMILLA):
 
 
 def folds_kfold(indices, k=K_FOLDS, frac_ajuste=FRAC_AJUSTE, semilla=SEMILLA):
-    """Divide 'indices' en 'k' folds con validación ~ (1 - frac_ajuste)."""
+    """Divide 'indices' en 'k' folds con validación."""
     n = len(indices)
     if n < k:
         raise ValueError(f'Se necesitan al menos {k} imágenes para {k}-fold.')
