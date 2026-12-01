@@ -58,12 +58,14 @@ def columnas(grupo, canales=CANALES):
 
 def seleccionar(pila, grupo):
     """Selecciona un grupo de canales de una imagen o matriz de píxeles."""
-    return pila[..., columnas(grupo)]
+    # axis=-1 es el último eje: el de canales, tanto en (alto, ancho, 11)
+    # como en (n_píxeles, 11)
+    return np.take(pila, columnas(grupo), axis=-1)
 
 
 def canal(pila, nombre, canales=CANALES):
     """Selecciona un único canal de la pila por su nombre."""
-    return pila[..., canales.index(nombre)]
+    return np.take(pila, canales.index(nombre), axis=-1)
 
 
 def indices_canales(espacios, canales=CANALES):
