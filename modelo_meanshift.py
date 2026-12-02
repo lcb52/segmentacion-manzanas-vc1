@@ -6,7 +6,7 @@ import numpy as np
 import optuna
 import pandas as pd
 
-from aux import (CANALES, FRAC_AJUSTE, GRUPOS, K_FOLDS, N_HILOS_CV,
+from auxiliar import (CANALES, FRAC_AJUSTE, GRUPOS, K_FOLDS, N_HILOS_CV,
                  RUTA_TEST_MASCARAS, SEMILLA, anadir_pruebas, cargar_datos,
                  cargar_pilas, configs_hechas, datos_config, folds_kfold,
                  info_config, leer_dev_completo, leer_test, limpiar,
