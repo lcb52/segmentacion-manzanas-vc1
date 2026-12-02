@@ -1,11 +1,12 @@
 import os
+from functools import partial
 
 import cv2 as cv
 import numpy as np
 import optuna
 import pandas as pd
 
-from aux import (CANALES, FRAC_AJUSTE, K_FOLDS, MAX_MUESTRAS, N_HILOS_CV,
+from auxiliar import (CANALES, FRAC_AJUSTE, K_FOLDS, MAX_MUESTRAS, N_HILOS_CV,
                  PASO_MUESTREO, RUTA_TEST_MASCARAS, SEMILLA, anadir_pruebas,
                  canal, cargar_pilas, configs_hechas, datos_config, evaluar,
                  folds_kfold, info_config, leer_dev_completo, leer_test,
@@ -82,6 +83,45 @@ def parametros_trial(trial):
     return nombre, sigma, polaridad, offset
 
 
+def imagenes_canal(nombre, sigma, datos, escala, cache_canal):
+    """Canal suavizado de todas las imágenes de dev (se calcula una vez)."""
+    clave = (nombre, sigma)
+    if clave not in cache_canal:
+        cache_canal[clave] = [suavizar(canal(pila, nombre), sigma, escala)
+                              for pila, _ in datos]
+    return cache_canal[clave]
+
+
+def umbral_fold(fold, nombre, sigma, datos, escala, train_pos, cache_canal,
+                cache_umbral):
+    """Umbral de Otsu estimado con las imágenes de ajuste de un fold."""
+    clave = (fold, nombre, sigma)
+    if clave not in cache_umbral:
+        imgs = imagenes_canal(nombre, sigma, datos, escala, cache_canal)
+        valores = np.concatenate(
+            [imgs[p].ravel()[::PASO_MUESTREO] for p in train_pos[fold]])
+        cache_umbral[clave] = umbral_pixeles(valores)
+    return cache_umbral[clave]
+
+
+def objetivo(trial, k, datos, val_pos, train_pos, escala, cache_canal,
+             cache_umbral, base, filas):
+    """Puntúa una configuración de Optuna con k-fold sobre dev."""
+    nombre, sigma, polaridad, offset = parametros_trial(trial)
+    imgs = imagenes_canal(nombre, sigma, datos, escala, cache_canal)
+    medias_fold = []
+    for fold in range(k):
+        umbral = umbral_fold(fold, nombre, sigma, datos, escala, train_pos,
+                             cache_canal, cache_umbral) + offset
+        pares = [(imgs[p], datos[p][1]) for p in val_pos[fold]]
+        medias_fold.append(medias_metricas(evaluar(
+            pares, lambda im: binarizar(im, umbral, polaridad, escala))))
+    resumen = resumen_metricas(medias_fold)
+    filas.append({**base, 'canal': nombre, 'sigma': sigma,
+                  'polaridad': polaridad, 'offset': offset, **resumen})
+    return resumen[METRICA]
+
+
 def probar_config(ruta, n_trials=N_TRIALS, k=K_FOLDS):
     """Optimiza los parámetros de Otsu con k-fold sobre dev."""
     cfg = datos_config(ruta)
@@ -103,40 +143,7 @@ def probar_config(ruta, n_trials=N_TRIALS, k=K_FOLDS):
 
     cache_canal = {}
     cache_umbral = {}
-
-    def imagenes_canal(nombre, sigma):
-        """Canal suavizado de todas las imágenes de dev (se calcula una vez)."""
-        clave = (nombre, sigma)
-        if clave not in cache_canal:
-            cache_canal[clave] = [suavizar(canal(pila, nombre), sigma, escala)
-                                  for pila, _ in datos]
-        return cache_canal[clave]
-
-    def umbral_fold(fold, nombre, sigma):
-        """Umbral de Otsu estimado con las imágenes de ajuste de un fold."""
-        clave = (fold, nombre, sigma)
-        if clave not in cache_umbral:
-            imgs = imagenes_canal(nombre, sigma)
-            valores = np.concatenate(
-                [imgs[p].ravel()[::PASO_MUESTREO] for p in train_pos[fold]])
-            cache_umbral[clave] = umbral_pixeles(valores)
-        return cache_umbral[clave]
-
     filas = []
-
-    def objetivo(trial):
-        nombre, sigma, polaridad, offset = parametros_trial(trial)
-        imgs = imagenes_canal(nombre, sigma)
-        medias_fold = []
-        for fold in range(k):
-            umbral = umbral_fold(fold, nombre, sigma) + offset
-            pares = [(imgs[p], datos[p][1]) for p in val_pos[fold]]
-            medias_fold.append(medias_metricas(evaluar(
-                pares, lambda im: binarizar(im, umbral, polaridad, escala))))
-        resumen = resumen_metricas(medias_fold)
-        filas.append({**base, 'canal': nombre, 'sigma': sigma,
-                      'polaridad': polaridad, 'offset': offset, **resumen})
-        return resumen[METRICA]
 
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     muestreo_inicial = 2 * len(CANALES) * len(POLARIDADES)
@@ -144,7 +151,11 @@ def probar_config(ruta, n_trials=N_TRIALS, k=K_FOLDS):
         direction='maximize',
         sampler=optuna.samplers.TPESampler(seed=SEMILLA,
                                            n_startup_trials=muestreo_inicial))
-    estudio.optimize(objetivo, n_trials=n_trials)
+    estudio.optimize(
+        partial(objetivo, k=k, datos=datos, val_pos=val_pos,
+                train_pos=train_pos, escala=escala, cache_canal=cache_canal,
+                cache_umbral=cache_umbral, base=base, filas=filas),
+        n_trials=n_trials)
     return pd.DataFrame(filas)
 
 

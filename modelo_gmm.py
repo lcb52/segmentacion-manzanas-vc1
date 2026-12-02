@@ -1,11 +1,12 @@
 import os
+from functools import partial
 
 import cv2 as cv
 import numpy as np
 import optuna
 import pandas as pd
 
-from aux import (CANALES, FRAC_AJUSTE, GRUPOS, K_FOLDS, N_HILOS_CV,
+from auxiliar import (CANALES, FRAC_AJUSTE, GRUPOS, K_FOLDS, N_HILOS_CV,
                  PASO_MUESTREO, RUTA_MASCARAS, RUTA_TEST_MASCARAS, SEMILLA,
                  anadir_pruebas, binarizar_y_limpiar, cargar_datos,
                  cargar_pilas, configs_hechas, datos_config, evaluar,
@@ -257,6 +258,49 @@ def cargar_dev(nombres, indices, ruta):
     return datos
 
 
+def modelo_fold(fold, espacio, k_clusters, muestras, modelos):
+    """GMM ajustado con el train de un fold, reutilizado desde cache."""
+    clave = (fold, espacio, k_clusters)
+    if clave not in modelos:
+        muestra, etiqueta = muestras[fold]
+        modelos[clave] = ajustar(muestra, etiqueta, espacio, k_clusters)
+    return modelos[clave]
+
+
+def mapas_de(fold, espacio, k_clusters, validacion, muestras, modelos,
+             cache_mapas):
+    """Mapas p(manzana) reutilizados entre trials del mismo fold/espacio/k."""
+    clave = (fold, espacio, k_clusters)
+    if clave not in cache_mapas:
+        modelo = modelo_fold(fold, espacio, k_clusters, muestras, modelos)
+        cache_mapas[clave] = [
+            (_mapa_uint8(img, espacio, modelo), ref)
+            for img, ref in validacion[fold]]
+    return cache_mapas[clave]
+
+
+def objetivo(trial, k, validacion, escala, muestras, modelos, cache_mapas,
+             base, filas):
+    """Puntúa una configuración de Optuna con k-fold sobre dev."""
+    espacio, k_clusters, umbral = parametros_trial(trial)
+    medias_fold = []
+    iteraciones = []
+    for fold in range(k):
+        modelo = modelo_fold(fold, espacio, k_clusters, muestras, modelos)
+        iteraciones.append(modelo['iteraciones'])
+        medias_fold.append(medias_metricas(evaluar(
+            mapas_de(fold, espacio, k_clusters, validacion, muestras, modelos,
+                     cache_mapas),
+            lambda p: binarizar_y_limpiar(
+                p.astype(np.float32) / 255.0, umbral, escala))))
+    resumen = resumen_metricas(medias_fold)
+    filas.append({**base, 'espacio': espacio, 'k': k_clusters,
+                  'umbral': umbral,
+                  'iteraciones': int(round(np.mean(iteraciones))),
+                  **resumen})
+    return resumen[METRICA]
+
+
 def probar_config(ruta, n_trials=N_TRIALS, k=K_FOLDS):
     """Optimiza el GMM con k-fold sobre dev; devuelve un DataFrame."""
     cfg = datos_config(ruta)
@@ -280,43 +324,7 @@ def probar_config(ruta, n_trials=N_TRIALS, k=K_FOLDS):
 
     modelos = {}
     cache_mapas = {}
-
-    def modelo_fold(fold, espacio, k_clusters):
-        clave = (fold, espacio, k_clusters)
-        if clave not in modelos:
-            muestra, etiqueta = muestras[fold]
-            modelos[clave] = ajustar(muestra, etiqueta, espacio, k_clusters)
-        return modelos[clave]
-
-    def mapas_de(fold, espacio, k_clusters):
-        """Mapas p(manzana) reutilizados entre trials del mismo fold/espacio/k."""
-        clave = (fold, espacio, k_clusters)
-        if clave not in cache_mapas:
-            modelo = modelo_fold(fold, espacio, k_clusters)
-            cache_mapas[clave] = [
-                (_mapa_uint8(img, espacio, modelo), ref)
-                for img, ref in validacion[fold]]
-        return cache_mapas[clave]
-
     filas = []
-
-    def objetivo(trial):
-        espacio, k_clusters, umbral = parametros_trial(trial)
-        medias_fold = []
-        iteraciones = []
-        for fold in range(k):
-            modelo = modelo_fold(fold, espacio, k_clusters)
-            iteraciones.append(modelo['iteraciones'])
-            medias_fold.append(medias_metricas(evaluar(
-                mapas_de(fold, espacio, k_clusters),
-                lambda p: binarizar_y_limpiar(
-                    p.astype(np.float32) / 255.0, umbral, escala))))
-        resumen = resumen_metricas(medias_fold)
-        filas.append({**base, 'espacio': espacio, 'k': k_clusters,
-                      'umbral': umbral,
-                      'iteraciones': int(round(np.mean(iteraciones))),
-                      **resumen})
-        return resumen[METRICA]
 
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     muestreo_inicial = 2 * len(GRUPOS) * len(K_CANDIDATOS)
@@ -324,7 +332,11 @@ def probar_config(ruta, n_trials=N_TRIALS, k=K_FOLDS):
         direction='maximize',
         sampler=optuna.samplers.TPESampler(
             seed=SEMILLA, n_startup_trials=muestreo_inicial))
-    estudio.optimize(objetivo, n_trials=n_trials)
+    estudio.optimize(
+        partial(objetivo, k=k, validacion=validacion, escala=escala,
+                muestras=muestras, modelos=modelos, cache_mapas=cache_mapas,
+                base=base, filas=filas),
+        n_trials=n_trials)
     return pd.DataFrame(filas)
 
 

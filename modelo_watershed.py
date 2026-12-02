@@ -1,11 +1,12 @@
 import os
+from functools import partial
 
 import cv2 as cv
 import numpy as np
 import optuna
 import pandas as pd
 
-from aux import (CANALES, FRAC_AJUSTE, GRUPOS, K_FOLDS, MAX_MUESTRAS,
+from auxiliar import (CANALES, FRAC_AJUSTE, GRUPOS, K_FOLDS, MAX_MUESTRAS,
                  N_HILOS_CV, PASO_MUESTREO, RUTA_MASCARAS, RUTA_TEST_MASCARAS,
                  SEMILLA, anadir_pruebas, cargar_datos, cargar_pilas,
                  configs_hechas, datos_config, evaluar, folds_kfold,
@@ -177,6 +178,53 @@ def cargar_dev(nombres, indices, ruta):
     return datos
 
 
+def modelo_fold(fold, grupo, muestras, modelos):
+    """Gaussiana por clase ajustada con el train de un fold."""
+    clave = (fold, grupo)
+    if clave not in modelos:
+        muestra, etiqueta = muestras[fold]
+        modelos[clave] = ajustar(seleccionar(muestra, grupo), etiqueta)
+    return modelos[clave]
+
+
+def mapas_de(fold, grupo, sigma, validacion, muestras, modelos, cache_mapas):
+    """Mapas p(manzana) reutilizados entre trials con el mismo sigma."""
+    clave = (fold, grupo, sigma)
+    if clave not in cache_mapas:
+        modelo = modelo_fold(fold, grupo, muestras, modelos)
+        cache_mapas[clave] = [
+            probabilidad(seleccionar(pila, grupo).astype(np.float32),
+                         modelo, sigma)
+            for pila, _ in validacion[fold]]
+    return cache_mapas[clave]
+
+
+def objetivo(trial, k, validacion, gradientes, escala, muestras, modelos,
+             cache_mapas, base, filas):
+    """Puntúa una configuración de Optuna con k-fold sobre dev."""
+    (grupo, sigma, umbral_fg, umbral_region,
+     apertura, tam_marca) = parametros_trial(trial)
+    medias_fold = []
+    for fold in range(k):
+        mapas = mapas_de(fold, grupo, sigma * escala, validacion, muestras,
+                         modelos, cache_mapas)
+        pares = [((p, g), ref)
+                 for p, g, (_, ref) in zip(mapas, gradientes[fold],
+                                           validacion[fold])]
+        medias_fold.append(medias_metricas(evaluar(
+            pares, lambda par: segmentar(
+                par[0], par[1], umbral_fg, umbral_region,
+                int(apertura), int(tam_marca), escala))))
+
+    resumen = resumen_metricas(medias_fold)
+    filas.append({**base, 'espacio': grupo, 'sigma': sigma,
+                  'umbral_fg': umbral_fg,
+                  'umbral_region': umbral_region,
+                  'apertura': int(apertura),
+                  'tam_marca': int(tam_marca), **resumen})
+    return resumen[METRICA]
+
+
 def probar_config(ruta, n_trials=N_TRIALS, k=K_FOLDS):
     """Optimiza Watershed con k-fold sobre dev; devuelve un DataFrame."""
     cfg = datos_config(ruta)
@@ -201,49 +249,7 @@ def probar_config(ruta, n_trials=N_TRIALS, k=K_FOLDS):
 
     modelos = {}
     cache_mapas = {}
-
-    def modelo_fold(fold, grupo):
-        """Gaussiana por clase ajustada con el train de un fold."""
-        clave = (fold, grupo)
-        if clave not in modelos:
-            muestra, etiqueta = muestras[fold]
-            modelos[clave] = ajustar(seleccionar(muestra, grupo), etiqueta)
-        return modelos[clave]
-
-    def mapas_de(fold, grupo, sigma):
-        """Mapas p(manzana) reutilizados entre trials con el mismo sigma."""
-        clave = (fold, grupo, sigma)
-        if clave not in cache_mapas:
-            modelo = modelo_fold(fold, grupo)
-            cache_mapas[clave] = [
-                probabilidad(seleccionar(pila, grupo).astype(np.float32),
-                             modelo, sigma)
-                for pila, _ in validacion[fold]]
-        return cache_mapas[clave]
-
     filas = []
-
-    def objetivo(trial):
-        (grupo, sigma, umbral_fg, umbral_region,
-         apertura, tam_marca) = parametros_trial(trial)
-        medias_fold = []
-        for fold in range(k):
-            mapas = mapas_de(fold, grupo, sigma * escala)
-            pares = [((p, g), ref)
-                     for p, g, (_, ref) in zip(mapas, gradientes[fold],
-                                               validacion[fold])]
-            medias_fold.append(medias_metricas(evaluar(
-                pares, lambda par: segmentar(
-                    par[0], par[1], umbral_fg, umbral_region,
-                    int(apertura), int(tam_marca), escala))))
-
-        resumen = resumen_metricas(medias_fold)
-        filas.append({**base, 'espacio': grupo, 'sigma': sigma,
-                      'umbral_fg': umbral_fg,
-                      'umbral_region': umbral_region,
-                      'apertura': int(apertura),
-                      'tam_marca': int(tam_marca), **resumen})
-        return resumen[METRICA]
 
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     muestreo_inicial = 2 * len(GRUPOS) * len(SIGMAS_SUAVIZADO)
@@ -251,7 +257,11 @@ def probar_config(ruta, n_trials=N_TRIALS, k=K_FOLDS):
         direction='maximize',
         sampler=optuna.samplers.TPESampler(
             seed=SEMILLA, n_startup_trials=muestreo_inicial))
-    estudio.optimize(objetivo, n_trials=n_trials)
+    estudio.optimize(
+        partial(objetivo, k=k, validacion=validacion, gradientes=gradientes,
+                escala=escala, muestras=muestras, modelos=modelos,
+                cache_mapas=cache_mapas, base=base, filas=filas),
+        n_trials=n_trials)
     return pd.DataFrame(filas)
 
 
