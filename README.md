@@ -1,6 +1,6 @@
 # Segmentación de manzanas mediante visión por computador clásica (VC1)
 
-Este repositorio compara seis métodos de segmentación de manzanas basados en técnicas clásicas de visión por computador (sin redes neuronales). El flujo de trabajo cubre el preprocesado de las imágenes, la búsqueda de hiperparámetros con validación cruzada, la evaluación sobre un conjunto de test externo y la generación de figuras para el informe y la presentación.
+Este repositorio compara seis métodos de segmentación de manzanas basados en técnicas clásicas de visión por computador. El flujo de trabajo cubre el preprocesado de las imágenes, la búsqueda de hiperparámetros con validación cruzada, la evaluación sobre un conjunto de test externo y la generación de figuras para el informe y la presentación.
 
 ## Contenido
 
@@ -12,8 +12,6 @@ Este repositorio compara seis métodos de segmentación de manzanas basados en t
 6. [Métodos implementados](#6-métodos-implementados)
 7. [Métricas](#7-métricas)
 8. [Resultados](#8-resultados)
-9. [Reproducibilidad](#9-reproducibilidad)
-10. [Solución de problemas](#10-solución-de-problemas)
 
 ---
 
@@ -71,12 +69,6 @@ source .venv/bin/activate          # macOS / Linux
 pip install -r requirements.txt
 ```
 
-Notas sobre las dependencias:
-
-- **OpenCV ≥ 4.11 es obligatorio**: `preprocesado.ipynb` utiliza `cv.IMREAD_COLOR_RGB`, que no existe en OpenCV 4.10 o anteriores.
-- Se emplea `opencv-python-headless` porque FiftyOne ya lo instala como dependencia, y mantener a la vez `opencv-python` y `opencv-python-headless` provoca conflictos. El código no usa ventanas de OpenCV.
-- FiftyOne necesita MongoDB. En macOS y Windows se instala automáticamente; para Ubuntu 24.04 véase la sección 10.
-
 ## 4. Ejecución
 
 Todos los scripts y cuadernos deben ejecutarse **desde la raíz del repositorio**, ya que emplean rutas relativas (`./dataset_manzanas`, `./resultados`, etc.).
@@ -92,7 +84,7 @@ Ejecutar el cuaderno completo. Genera:
 
 Los identificadores de configuración tienen la forma `e<escala>_<filtro>_g<gamma>`, por ejemplo `e1_mediana_k7_g0.7`.
 
-> **Espacio en disco:** las imágenes son de 1280×720 y cada pila ocupa unos 10 MB a escala 1.0 (unos 2,5 MB a escala 0.5). El conjunto completo ronda los **50 GB**. Si el espacio es limitado, puede restringirse el bucle de la última celda del cuaderno a las configuraciones necesarias (por ejemplo, las seleccionadas como mejores en `resultados/<modelo>/resumen.csv`).
+> **Espacio en disco:** las imágenes son de 1280×720 y cada pila ocupa unos 10 MB a escala 1.0 (unos 2,5 MB a escala 0.5). El conjunto completo ronda los **50 GB**.
 
 ### Paso 2. Entrenamiento y búsqueda de parámetros (opcional)
 
@@ -125,23 +117,13 @@ Para cada método, el cuaderno toma la mejor configuración de `resultados/<mode
 - `resultados/test_por_imagen/instancias_todos.csv` e `instancias_resumen.csv`: métricas por manzana.
 - `resultados/test_por_imagen/mascaras/<modelo>/`: máscaras predichas.
 
-Requiere las carpetas generadas en el paso 1 (al menos las configuraciones seleccionadas como mejores). Al ejecutarlo se **sobrescriben** los CSV y las máscaras anteriores.
-
 ### Paso 4. Gráficas de métricas (`graficas_metricas.ipynb`)
 
-Lee los CSV de `resultados/` y guarda las figuras en `resultados/figuras/metricas/` en formato PNG y PDF. Detecta automáticamente el mejor método (mayor F1 medio en test) y lo resalta. No necesita las carpetas de preprocesado.
+Lee los CSV de `resultados/` y guarda las figuras en `resultados/figuras/metricas/` en formato PNG y PDF. Detecta automáticamente el mejor método (mayor F1 medio en test) y lo resalta. 
 
 ### Paso 5. Visualización con FiftyOne (`visualizacion_fiftyone.ipynb`)
 
 Construye un dataset de FiftyOne con las 30 imágenes de test, las máscaras de referencia y las predicciones de los seis métodos, evalúa la detección manzana a manzana (IoU ≥ 0,5) y guarda las figuras en `resultados/figuras/fiftyone/` en formato PNG y JPG. No necesita las carpetas de preprocesado. El dataset `manzanas_test_vc` se recrea en cada ejecución y no es persistente.
-
-### Orden recomendado
-
-| Objetivo | Pasos |
-|---|---|
-| Regenerar solo las figuras | 4 y 5 |
-| Recalcular la evaluación en test | 1 → 3 → 4 → 5 |
-| Reproducir el estudio completo | 1 → 2 → 3 → 4 → 5 |
 
 ## 5. Metodología
 
@@ -162,7 +144,7 @@ Construye un dataset de FiftyOne con las 30 imágenes de test, las máscaras de 
 | Crecimiento de regiones | `modelo_regiones.py` | Mapa de probabilidad p(manzana) con una gaussiana por clase y crecimiento de regiones desde semillas | espacio de color, sigma, umbral de semilla, umbral de región |
 | K-means | `modelo_kmeans.py` | Agrupación de píxeles y asignación a cada cluster de su probabilidad de ser manzana | espacio de color, k, umbral |
 | Watershed | `modelo_watershed.py` | Mapa de probabilidad, marcadores a partir de la transformada de distancia y `cv.watershed` | espacio de color, sigma, umbrales de primer plano y región, apertura, tamaño de marca |
-| GMM | `modelo_gmm.py` | Mezcla de gaussianas ajustada con EM (implementación propia en NumPy) que estima p(manzana) | espacio de color, número de gaussianas, umbral |
+| GMM | `modelo_gmm.py` | Mezcla de gaussianas ajustada con EM | espacio de color, número de gaussianas, umbral |
 
 Todos los métodos comparten la misma limpieza final de la máscara (apertura, cierre y filtrado de regiones por área y forma), definida en `auxiliar.py`.
 
@@ -187,22 +169,6 @@ F1 medio por píxel de la mejor configuración de cada método sobre las 30 imá
 
 El análisis completo está en los CSV de `resultados/` y en las figuras de `resultados/figuras/`.
 
-## 9. Reproducibilidad
+---
 
-Los datos, las particiones y los muestreos utilizan una semilla fija (`SEMILLA = 42` en `auxiliar.py`). Aun así, al repetir la evaluación en otra máquina los resultados pueden no coincidir exactamente con los CSV incluidos:
-
-- Crecimiento de regiones, Mean Shift y Otsu reproducen los valores publicados.
-- Watershed difiere de forma mínima.
-- K-means y GMM pueden variar ligeramente, porque inicializan con `cv.kmeans`, cuyo resultado depende de la versión de OpenCV y del entorno.
-
-El orden entre métodos no se ve afectado por estas diferencias.
-
-## 10. Solución de problemas
-
-| Problema | Causa y solución |
-|---|---|
-| `AttributeError: ... IMREAD_COLOR_RGB` | OpenCV anterior a 4.11. Ejecutar `pip install -U "opencv-python-headless>=4.11"`. |
-| `FileNotFoundError` con rutas `./dataset_...` | El cuaderno o script no se ejecuta desde la raíz del repositorio. |
-| `FiftyOneConfigError: MongoDB could not be installed` | Ocurre en Ubuntu 24.04. Ejecutar `pip install fiftyone-db-ubuntu2204`. |
-| Conflictos de OpenCV al importar `cv2` | Hay `opencv-python` y `opencv-python-headless` instalados a la vez. Desinstalar ambos y reinstalar solo `opencv-python-headless`. |
-| No hay espacio en disco al preprocesar | Restringir el bucle de la última celda de `preprocesado.ipynb` a las configuraciones necesarias. |
+**Autores:** Marcos Francés Requena, Luna Camacho Boluda y Joël Expósito Bajo.
